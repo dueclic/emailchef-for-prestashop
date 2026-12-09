@@ -1,6 +1,6 @@
 Owning an e-commerce website positions email marketing as a highly potent and efficient instrument for amplifying sales and securing customer loyalty.
 
-The module is compatible with **PrestaShop 1.6.X** and **PrestaShop 1.7.X**
+The module is compatible with **PrestaShop 1.6.X**, **1.7.X**, **8.X** and **9.X**
 
 This PrestaShop module enables seamless integration with Emailchef, allowing your online store to effortlessly run simple, automated, and targeted marketing campaigns.
 

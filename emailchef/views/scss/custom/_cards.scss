@@ -1,0 +1,280 @@
+// Card based layout, aligned with Emailchef for WooCommerce
+$ecpsNavy: #1e2151;
+$ecpsOrange: #F58B3E;
+$ecpsBorder: #dedede;
+$ecpsMuted: #50575e;
+
+.ecps-main-container {
+  color: #1d2327;
+  gap: 0;
+
+  * { box-sizing: border-box; }
+
+  .truncate {
+    display: block;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.ecps-main-account {
+  flex: 0 0 290px;
+  width: 290px;
+  min-width: 0;
+}
+
+.ecps-page-title {
+  margin: 1rem 0 .5rem;
+  color: $ecpsNavy;
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -.01em;
+}
+
+.ecps-main-forms > p {
+  color: $ecpsMuted;
+  line-height: 1.55;
+  max-width: 980px;
+}
+
+// Generic card
+.ecps-card {
+  background: #fff;
+  border: 1px solid $ecpsBorder;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(20, 38, 63, .04);
+  padding: 16px;
+  min-width: 0;
+
+  h3 {
+    margin: 0 0 6px;
+    color: #1d2327;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  > p {
+    margin: 0 0 12px;
+    color: #3c434a;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  & + .ecps-card { margin-top: 14px; }
+}
+
+.bootstrap .ecps-btn-block,
+.ecps-btn-block {
+  display: block;
+  width: 100%;
+  white-space: normal;
+}
+
+// Settings cards (main column), override PrestaShop .panel look
+.bootstrap .panel.ecps-settings-card,
+.panel.ecps-settings-card {
+  margin: 1.5rem 0 0;
+  padding: 24px;
+  border-radius: 8px;
+  border: 1px solid $ecpsBorder;
+  box-shadow: 0 2px 8px rgba(20, 38, 63, .04);
+
+  > .panel-heading {
+    margin: 0 0 8px;
+    padding: 0;
+    height: auto;
+    border: 0;
+    background: transparent;
+    color: #1d2327;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-transform: none;
+  }
+
+  > p {
+    color: #3c434a;
+    line-height: 1.55;
+    margin-bottom: 1rem;
+  }
+}
+
+// Synchronization status
+.ecps-sync-status {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  background: #f8f8f8;
+
+  progress {
+    appearance: none;
+    -webkit-appearance: none;
+    display: block;
+    width: 100%;
+    height: 8px;
+    margin: 14px 0 8px;
+    border: 0;
+    border-radius: 99px;
+    overflow: hidden;
+    background: #e3e5e8;
+    color: $ecpsOrange;
+  }
+  progress::-webkit-progress-bar { background: #e3e5e8; }
+  progress::-webkit-progress-value { background: $ecpsOrange; border-radius: 99px; }
+  progress::-moz-progress-bar { background: $ecpsOrange; border-radius: 99px; }
+  progress:indeterminate {
+    background: linear-gradient(90deg, #e3e5e8 0%, $ecpsOrange 50%, #e3e5e8 100%);
+    background-size: 200% 100%;
+    animation: ecps-progress 1.2s linear infinite;
+  }
+  progress:indeterminate::-webkit-progress-bar { background: transparent; }
+  progress:indeterminate::-moz-progress-bar { background: transparent; }
+
+  p {
+    margin: 0;
+    color: #3c434a;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  p:empty { display: none; }
+}
+
+@keyframes ecps-progress {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+.ecps-status-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+}
+
+.ecps-status-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #a9a4a2;
+
+  [data-status="running"] & { background: $ecpsOrange; box-shadow: 0 0 0 4px #fde5d4; }
+  [data-status="completed"] & { background: #16875a; }
+  [data-status="error"] & { background: #ca4848; }
+}
+
+// Abandoned carts
+.ecps-abcart-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 0 0 4px;
+
+  div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 12px;
+    border: 1px solid #e0e0e0;
+    border-radius: 6px;
+    background: #f8f8f8;
+  }
+
+  dt {
+    color: #3c434a;
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  dd {
+    margin: 0;
+    color: #1d2327;
+    font-size: 20px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.ecps-abcart-subtitle {
+  margin: 16px 0 4px;
+  color: #1d2327;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ecps-abcart-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 0;
+    border-top: 1px solid #f0f0f1;
+  }
+  li:first-child { border-top: 0; }
+}
+
+.ecps-abcart-customer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  span {
+    color: $ecpsMuted;
+    font-size: 12px;
+  }
+}
+
+.ecps-abcart-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: $ecpsMuted;
+  font-size: 12px;
+}
+
+.ecps-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid #b8e6bf;
+  border-radius: 99px;
+  background: #edfaef;
+  color: #00691f;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.ecps-card .ecps-abcart-empty {
+  margin: 10px 0 0;
+  color: $ecpsMuted;
+  font-size: 12px;
+}
+
+// Save button, primary actions in Emailchef navy
+.ecps-main-forms .ecps-submit {
+  margin-top: 1.5rem;
+}
+
+.ecps-error {
+  margin-bottom: 1rem;
+}
+
+@media screen and (max-width: 599px) {
+  .ecps-main-account {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  .bootstrap .panel.ecps-settings-card,
+  .panel.ecps-settings-card {
+    padding: 16px;
+  }
+}

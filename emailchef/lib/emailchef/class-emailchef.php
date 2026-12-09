@@ -79,12 +79,36 @@
             return $this->isLogged;
         }
 
+        /**
+         * Extract a readable error message from an API response
+         *
+         * @param mixed $response
+         *
+         * @return string
+         */
+        protected function is_error_response( $response ) {
+            return ! is_array( $response ) || ( isset( $response['status'] ) && $response['status'] === 'error' );
+        }
+
+        protected function error_message( $response ) {
+            if ( is_array( $response ) ) {
+                if ( isset( $response['message'] ) ) {
+                    return $response['message'];
+                }
+                if ( isset( $response['error'] ) ) {
+                    return $response['error'];
+                }
+            }
+
+            return 'invalid_response';
+        }
+
         public function get_account(
             $key = null
         ) {
             $account = $this->json( "/accounts/current", array(), "GET" );
             if ($key && isset($account[$key])){
-                return $account;
+                return $account[$key];
             }
             if ($key && !isset($account[$key])){
                 return null;
@@ -138,7 +162,18 @@
 
 		public function upsert_integration( $list_id ) {
 			$integrations = $this->get_integrations( $list_id );
+
+			if ( ! is_array( $integrations ) || ( isset( $integrations['status'] ) && $integrations['status'] === 'error' ) ) {
+				$this->lastError    = isset( $integrations['error'] ) ? $integrations['error'] : 'invalid_response';
+				$this->lastResponse = $integrations;
+
+				return false;
+			}
+
 			foreach ( $integrations as $integration ) {
+				if ( ! is_array( $integration ) || ! isset( $integration["id"], $integration["website"] ) ) {
+					continue;
+				}
 				if ( $integration["id"] == 2 && $integration["website"] == _PS_BASE_URL_ ) {
 					return $this->update_integration( $integration["row_id"], $list_id );
 				}
@@ -170,8 +205,8 @@
 
 			$response = $this->json( "/integrations/" . $integration_id, $args, "PUT" );
 
-			if ( $response['status'] != "OK" ) {
-				$this->lastError    = $response['message'];
+			if ( ! is_array( $response ) || ! isset( $response['status'] ) || $response['status'] != "OK" ) {
+				$this->lastError    = $this->error_message( $response );
 				$this->lastResponse = $response;
 
 				return false;
@@ -203,8 +238,8 @@
 
 			$response = $this->json( "/integrations", $args, "POST" );
 
-			if ( $response['status'] != "OK" ) {
-				$this->lastError    = $response['message'];
+			if ( ! is_array( $response ) || ! isset( $response['status'] ) || $response['status'] != "OK" ) {
+				$this->lastError    = $this->error_message( $response );
 				$this->lastResponse = $response;
 
 				return false;
@@ -243,13 +278,17 @@
 
 			$lists = $this->lists( $args );
 
-			if ( ! $lists ) {
+			if ( ! $lists || $this->is_error_response( $lists ) ) {
+				$this->lastError = $this->error_message( $lists );
 				return false;
 			}
 
 			$results = array();
 
 			foreach ( $lists as $list ) {
+				if ( ! is_array( $list ) || ! isset( $list['id'] ) ) {
+					continue;
+				}
 				$results[] = array(
 					'id'   => $list['id'],
 					'name' => $list['name']
@@ -285,6 +324,10 @@
 		public function get_custom_field_id( $list_id, $placeholder ) {
 			$collection = $this->get_collection( $list_id );
 
+			if ( $this->is_error_response( $collection ) ) {
+				return false;
+			}
+
 			foreach ( $collection as $custom_field ) {
 
 				if ( $custom_field['place_holder'] == $placeholder ) {
@@ -316,6 +359,11 @@
 		public function initialize_custom_fields( $list_id ) {
 
 			$collection = $this->get_collection( $list_id );
+
+			if ( $this->is_error_response( $collection ) ) {
+				$this->lastError = $this->error_message( $collection );
+				return false;
+			}
 
 			$new_custom_fields = array();
 
@@ -421,8 +469,8 @@
 
 			$response = $this->json( "/lists", $args, "POST" );
 
-			if ( $response['status'] != "OK" ) {
-				$this->lastError    = $response['message'];
+			if ( ! is_array( $response ) || ! isset( $response['status'] ) || $response['status'] != "OK" ) {
+				$this->lastError    = $this->error_message( $response );
 				$this->lastResponse = $response;
 
 				return false;
@@ -447,7 +495,7 @@
 			$status = $this->json( $route, array(), "DELETE" );
 
 			if ( $status !== "OK" ) {
-				$this->lastError = $status['message'];
+				$this->lastError = $this->error_message( $status );
 			}
 
 			return ( $status == "OK" );
@@ -469,7 +517,7 @@
 		public function create_custom_field(
 			$list_id,
 			$type,
-			$name = "",
+			$name,
 			$placeholder,
 			$options = array(),
 			$default_value = ""
@@ -501,7 +549,7 @@
 				return true;
 			}
 
-			$this->lastError = $response['message'];
+			$this->lastError = $this->error_message( $response );
 
 			return false;
 
@@ -523,13 +571,18 @@
 		public function update_custom_field(
 			$list_id,
 			$type,
-			$name = "",
+			$name,
 			$placeholder,
 			$options = array(),
 			$default_value = ""
 		) {
 
 			$collection = $this->get_collection( $list_id );
+
+			if ( $this->is_error_response( $collection ) ) {
+				$this->lastError = $this->error_message( $collection );
+				return false;
+			}
 
 			$cID = array_search( $placeholder, array_column( $collection, "place_holder" ) );
 
@@ -570,7 +623,7 @@
 				return true;
 			}
 
-			$this->lastError = $response['message'];
+			$this->lastError = $this->error_message( $response );
 
 			return false;
 
@@ -589,6 +642,13 @@
 		private function insert_customer( $list_id, $customer ) {
 
 			$collection = $this->get_collection( (int) $list_id );
+
+			if ( $this->is_error_response( $collection ) ) {
+				$this->lastError = $this->error_message( $collection );
+				return false;
+			}
+
+			$custom_fields = array();
 
 			foreach ( $collection as $custom ) {
 
@@ -626,11 +686,11 @@
 				return true;
 			}
 
-			if ( isset( $response['contact_added_to_list'] ) && ! $response['contact_added_to_list'] && $response["updated"] ) {
+			if ( isset( $response['contact_added_to_list'] ) && ! $response['contact_added_to_list'] && ! empty( $response["updated"] ) ) {
 				return true;
 			}
 
-			$this->lastError = $response['message'];
+			$this->lastError = $this->error_message( $response );
 
 			return false;
 
@@ -652,7 +712,7 @@
 				return true;
 			}
 
-			$this->lastError = $update['message'];
+			$this->lastError = $this->error_message( $update );
 
 			return false;
 
@@ -677,6 +737,11 @@
 
 			$custom_fields = array();
 			$collection    = $this->get_collection( $list_id );
+
+			if ( $this->is_error_response( $collection ) ) {
+				$this->lastError = $this->error_message( $collection );
+				return false;
+			}
 
 			foreach ( $collection as $custom ) {
 
@@ -712,7 +777,7 @@
 				return true;
 			}
 
-			$this->lastError = $update['message'];
+			$this->lastError = $this->error_message( $update );
 
 			return false;
 

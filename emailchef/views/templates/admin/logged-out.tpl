@@ -3,6 +3,10 @@
 
     <div class="ecps-not-logged" id="ecps-not-logged">
 
+        {if isset($error) && $error}
+            <div class="alert alert-danger ecps-error">{$error|escape:'html':'UTF-8'}</div>
+        {/if}
+
         <div class="ecps-text-center">
             <img class="ecps-login-logo" src="{$module_dir}views/img/emailchef.png"
                  alt="{l s='Emailchef' mod='emailchef'}"/>

@@ -37,6 +37,28 @@ class PS_Emailchef_Sync
         //$this->custom_fields = $this->get_custom_fields();
     }
 
+    /**
+     * Price rounding precision, compatible with PrestaShop 1.6 to 9.x
+     * (_PS_PRICE_COMPUTE_PRECISION_ was removed in PrestaShop 9).
+     *
+     * @return int
+     */
+
+    private function getPricePrecision()
+    {
+        $context = Context::getContext();
+
+        if (method_exists($context, 'getComputingPrecision') && Validate::isLoadedObject($context->currency)) {
+            return (int)$context->getComputingPrecision();
+        }
+
+        if (defined('_PS_PRICE_COMPUTE_PRECISION_')) {
+            return (int)constant('_PS_PRICE_COMPUTE_PRECISION_');
+        }
+
+        return 2;
+    }
+
 
     /**
      * Get total ordered by customer ID
@@ -53,7 +75,7 @@ class PS_Emailchef_Sync
         );
 
         if (array_key_exists(0, $fetch)) {
-            return (float)Tools::ps_round((float)$fetch[0]['tot'], _PS_PRICE_COMPUTE_PRECISION_);
+            return (float)Tools::ps_round((float)$fetch[0]['tot'], $this->getPricePrecision());
         }
 
         return (float)0;
@@ -74,7 +96,7 @@ class PS_Emailchef_Sync
         );
 
         if (array_key_exists(0, $fetch)) {
-            return (float)Tools::ps_round((float)$fetch[0]['tot'], _PS_PRICE_COMPUTE_PRECISION_);
+            return (float)Tools::ps_round((float)$fetch[0]['tot'], $this->getPricePrecision());
         }
 
         return (float)0;
@@ -95,7 +117,7 @@ class PS_Emailchef_Sync
         );
 
         if (array_key_exists(0, $fetch)) {
-            return (float)Tools::ps_round((float)$fetch[0]['tot'], _PS_PRICE_COMPUTE_PRECISION_);
+            return (float)Tools::ps_round((float)$fetch[0]['tot'], $this->getPricePrecision());
         }
 
         return (float)0;
@@ -228,7 +250,7 @@ class PS_Emailchef_Sync
 
         $sql = "SELECT c.`id_cart`, IF (IFNULL(o.id_order, 'Non ordered') = 'Non ordered', IF(TIME_TO_SEC(TIMEDIFF('".date(
                 'Y-m-d H:i:s'
-            )."', c.`date_add`)) > 86000, 'Abandoned cart', 'Non ordered'), o.id_order) id_order FROM "._DB_PREFIX_."cart c LEFT JOIN ps_orders o ON ( c.`id_cart` = o.`id_cart` ) WHERE o.`id_order` IS NULL AND c.`id_customer` = ".(int)$customer_id." ORDER BY c.id_cart DESC LIMIT 1";
+            )."', c.`date_add`)) > 86000, 'Abandoned cart', 'Non ordered'), o.id_order) id_order FROM "._DB_PREFIX_."cart c LEFT JOIN "._DB_PREFIX_."orders o ON ( c.`id_cart` = o.`id_cart` ) WHERE o.`id_order` IS NULL AND c.`id_customer` = ".(int)$customer_id." ORDER BY c.id_cart DESC LIMIT 1";
 
         $fetch = Db::getInstance()->executeS($sql);
         if (array_key_exists(0, $fetch) && $fetch[0]['id_order'] == "Abandoned cart") {
@@ -276,6 +298,10 @@ class PS_Emailchef_Sync
 
         $products = $cart->getProducts();
 
+        if (empty($products)) {
+            return array();
+        }
+
         usort(
             $products,
             function ($p1, $p2) {
@@ -289,8 +315,12 @@ class PS_Emailchef_Sync
 
         $product = new Product($products[0]['id_product'], false, (int)Configuration::get('PS_LANG_DEFAULT'));
 
-        $image      = new Image($product->getCoverWs());
-        $image_path = _PS_BASE_URL_._THEME_PROD_DIR_.$image->getExistingImgPath().".jpg";
+        $image_path = '';
+        $id_cover   = (int)$product->getCoverWs();
+        if ($id_cover) {
+            $image      = new Image($id_cover);
+            $image_path = _PS_BASE_URL_._THEME_PROD_DIR_.$image->getExistingImgPath().".jpg";
+        }
 
         return array(
             'ab_cart_prod_name_pr_hr'    => $product->name,
@@ -349,9 +379,12 @@ class PS_Emailchef_Sync
                 Db::getInstance()->insert(
                     "emailchef_abcart_synced",
                     array(
-                        'id_cart'     => $cart['total'],
+                        'id_cart'     => (int)$cart['total'],
                         'date_synced' => date("Y-m-d H:i:s"),
-                    )
+                    ),
+                    false,
+                    true,
+                    Db::INSERT_IGNORE
                 );
 
             }
@@ -386,7 +419,7 @@ class PS_Emailchef_Sync
          */
         $abandoned_cart = $this->getHigherProductAbandonedCart($customer_id);
 
-        if ($abandoned_cart === false) {
+        if (empty($abandoned_cart)) {
             return array(
                 'ab_cart_prod_name_pr_hr'    => '',
                 'ab_cart_prod_desc_pr_hr'    => '',
@@ -492,7 +525,7 @@ class PS_Emailchef_Sync
 
     private function get_birthday($birthday)
     {
-        if (empty($birthday)) {
+        if (empty($birthday) || strpos($birthday, '0000-00-00') === 0) {
             return "";
         }
 

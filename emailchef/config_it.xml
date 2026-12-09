@@ -2,7 +2,7 @@
 <module>
     <name>emailchef</name>
     <displayName><![CDATA[Emailchef]]></displayName>
-    <version><![CDATA[2.0.1]]></version>
+    <version><![CDATA[2.1.0]]></version>
     <description><![CDATA[This PrestaShop module enables seamless integration with Emailchef, allowing your online store to effortlessly run simple, automated, and targeted marketing campaigns.]]></description>
     <author><![CDATA[dueclic]]></author>
     <tab><![CDATA[emailing]]></tab>

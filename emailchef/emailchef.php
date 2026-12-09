@@ -25,19 +25,15 @@
  * /
  */
 
-if (!defined('_CAN_LOAD_FILES_')) {
-    exit;
-}
-
 if (!defined('_PS_VERSION_')) {
     exit;
 }
 
-define('PS_EMAILCHEF_DIR', dirname(__FILE__));
-define('DEBUG', true);
+if (!defined('PS_EMAILCHEF_DIR')) {
+    define('PS_EMAILCHEF_DIR', dirname(__FILE__));
+}
 
-require(PS_EMAILCHEF_DIR . "/lib/vendor/autoload.php");
-require(PS_EMAILCHEF_DIR . "/lib/emailchef/class-emailchef.php");
+require_once(PS_EMAILCHEF_DIR . "/lib/emailchef/class-emailchef.php");
 
 class Emailchef extends Module
 {
@@ -56,12 +52,12 @@ class Emailchef extends Module
     {
         $this->name = 'emailchef';
         $this->tab = 'emailing';
-        $this->version = '2.0.1';
+        $this->version = '2.1.0';
         $this->author = 'dueclic';
         $this->need_instance = 0;
         $this->bootstrap = true;
         $this->ps_versions_compliancy = array('min' => '1.6', 'max' => _PS_VERSION_);
-        $this->controllers = array('verification', 'unsubscribe');
+        $this->controllers = array('verification', 'unsubscribe', 'abandonedcart');
 
         parent::__construct();
 
@@ -139,61 +135,175 @@ class Emailchef extends Module
         return parent::enable($forceAll);
     }
 
+    /**
+     * Hooks registered by the module
+     *
+     * @return array
+     */
+    public function getHooksList()
+    {
+        return array(
+            'displayBackOfficeHeader',
+            'displayBackOfficeFooter',
+            'displayFooter',
+            'actionCustomerAccountAdd',
+            'actionObjectCustomerUpdateBefore',
+            'actionObjectCustomerUpdateAfter',
+            'actionOrderStatusPostUpdate',
+            'actionObjectAddressAddAfter',
+            'actionObjectAddressUpdateAfter',
+            'actionObjectLanguageAddAfter',
+            'actionObjectLanguageUpdateAfter',
+            'actionObjectLanguageDeleteAfter',
+        );
+    }
+
     public function install()
     {
         Configuration::updateValue('EC_SALT', Tools::passwdGen(16));
 
         return (
             parent::install() &&
-            $this->registerHook('backOfficeHeader') &&
-            $this->registerHook('actionCustomerAccountAdd') &&
-            $this->registerHook('actionObjectCustomerUpdateBefore') &&
-            $this->registerHook('actionObjectCustomerUpdateAfter') &&
-            $this->registerHook('actionOrderStatusPostUpdate') &&
-            $this->registerHook('actionObjectAddressAddAfter') &&
-            $this->registerHook('actionObjectAddressUpdateAfter') &&
-            $this->registerHook('actionObjectLanguageAddAfter') &&
-            $this->registerHook('actionObjectLanguageUpdateAfter') &&
-            $this->registerHook('actionObjectLanguageDeleteAfter') &&
-            $this->registerHook('backOfficeFooter') &&
-            $this->registerHook('footer') &&
+            $this->registerHook($this->getHooksList()) &&
+            $this->installTab() &&
             $this->create_emailchef_tables()
         );
     }
 
+    /**
+     * Install the hidden back office tab used as AJAX endpoint
+     *
+     * @return bool
+     */
+    public function installTab()
+    {
+        if ((int)Tab::getIdFromClassName('AdminEmailchef')) {
+            return true;
+        }
+
+        $tab = new Tab();
+        $tab->active = 1;
+        $tab->class_name = 'AdminEmailchef';
+        $tab->module = $this->name;
+        $tab->id_parent = -1;
+        $tab->name = array();
+        foreach (Language::getLanguages(false) as $lang) {
+            $tab->name[(int)$lang['id_lang']] = 'Emailchef';
+        }
+
+        return (bool)$tab->add();
+    }
+
+    /**
+     * @return bool
+     */
+    public function uninstallTab()
+    {
+        $id_tab = (int)Tab::getIdFromClassName('AdminEmailchef');
+
+        if (!$id_tab) {
+            return true;
+        }
+
+        $tab = new Tab($id_tab);
+
+        return (bool)$tab->delete();
+    }
+
     public function deleteConfigurations()
     {
-
-        var_dump($this->prefix_setting('consumer_key'));
-
         Configuration::deleteByName($this->prefix_setting('consumer_key'));
         Configuration::deleteByName($this->prefix_setting('consumer_secret'));
         Configuration::deleteByName($this->prefix_setting('list'));
         Configuration::deleteByName($this->prefix_setting('policy_type'));
         Configuration::deleteByName($this->prefix_setting('enabled'));
+        Configuration::deleteByName($this->prefix_setting('last_sync'));
+    }
+
+    /**
+     * Format a datetime with the employee language format (PrestaShop 1.6 to 9)
+     *
+     * @param string $date
+     *
+     * @return string
+     */
+    public function formatDate($date)
+    {
+        $time = $date ? strtotime($date) : false;
+
+        if (!$time) {
+            return '';
+        }
+
+        $format = 'Y-m-d H:i';
+        if (Validate::isLoadedObject($this->context->language) && !empty($this->context->language->date_format_full)) {
+            $format = $this->context->language->date_format_full;
+        }
+
+        return date($format, $time);
+    }
+
+    /**
+     * Abandoned carts summary shown in the configuration sidebar
+     *
+     * @return array
+     */
+    private function getAbandonedCartsSummary()
+    {
+        require_once(dirname(__FILE__) . "/lib/emailchef/class-emailchef-sync.php");
+
+        $sync = new PS_Emailchef_Sync();
+        $pending = $sync->getAbandonedCarts();
+
+        $synced = (int)Db::getInstance()->getValue(
+            'SELECT COUNT(*) FROM `' . $this->category_table . '`
+            WHERE `date_synced` >= DATE_SUB(NOW(), INTERVAL 7 DAY)'
+        );
+
+        $recent = Db::getInstance()->executeS(
+            'SELECT s.`id_cart`, s.`date_synced`, cu.`firstname`, cu.`lastname`, cu.`email`
+            FROM `' . $this->category_table . '` s
+            INNER JOIN `' . _DB_PREFIX_ . 'cart` c ON (c.`id_cart` = s.`id_cart`)
+            INNER JOIN `' . _DB_PREFIX_ . 'customer` cu ON (cu.`id_customer` = c.`id_customer`)
+            ORDER BY s.`date_synced` DESC, s.`id_cart` DESC
+            LIMIT 5'
+        );
+
+        if (!is_array($recent)) {
+            $recent = array();
+        }
+
+        foreach ($recent as &$row) {
+            $row['date_synced_formatted'] = $this->formatDate($row['date_synced']);
+        }
+        unset($row);
+
+        return array(
+            'abcart_pending' => is_array($pending) ? count($pending) : 0,
+            'abcart_synced' => $synced,
+            'abcart_recent' => $recent,
+        );
     }
 
     public function uninstall()
     {
-
         $this->deleteConfigurations();
 
         return (
             parent::uninstall() &&
-            $this->unregisterHook('backOfficeHeader') &&
-            $this->unregisterHook('actionCustomerAccountAdd') &&
-            $this->unregisterHook('actionObjectCustomerUpdateBefore') &&
-            $this->unregisterHook('actionObjectCustomerUpdateAfter') &&
-            $this->unregisterHook('actionOrderStatusPostUpdate') &&
-            $this->unregisterHook('actionObjectAddressAddAfter') &&
-            $this->unregisterHook('actionObjectAddressUpdateAfter') &&
-            $this->unregisterHook('actionObjectLanguageAddAfter') &&
-            $this->unregisterHook('actionObjectLanguageUpdateAfter') &&
-            $this->unregisterHook('actionObjectLanguageDeleteAfter') &&
-            $this->unregisterHook('backOfficeFooter') &&
-            $this->unregisterHook('footer') &&
+            $this->uninstallTab() &&
             $this->drop_emailchef_tables()
         );
+    }
+
+    /**
+     * Back office AJAX endpoint URL
+     *
+     * @return string
+     */
+    public function getAdminAjaxUrl()
+    {
+        return $this->context->link->getAdminLink('AdminEmailchef') . '&ajax=1';
     }
 
     public function getContent()
@@ -237,8 +347,8 @@ class Emailchef extends Module
                 Configuration::updateValue($this->prefix_setting('list'), $list_id);
                 $policy_type = Tools::getValue('policy_type');
 
-                if (!empty($policy_type)) {
-                    Configuration::updateValue($this->prefix_setting('policy_type'), $list_id);
+                if (in_array($policy_type, array('sopt', 'dopt'), true)) {
+                    Configuration::updateValue($this->prefix_setting('policy_type'), $policy_type);
                 }
 
             }
@@ -256,11 +366,27 @@ class Emailchef extends Module
 
 
         $is_enabled = (bool)$this->_getConf('enabled', false);
+        $account = null;
 
         if ($is_enabled) {
 
-            $policy = $this->emailchef->get_policy();
             $account = $this->emailchef->get_account();
+
+            if (!is_array($account) || (isset($account['status']) && $account['status'] === 'error')) {
+                if (is_array($account) && isset($account['code']) && (int)$account['code'] === 401) {
+                    // Keys revoked: the API client already cleared them, go back to the login form
+                    $is_enabled = false;
+                    $data['error'] = $this->l('API keys are not valid');
+                } else {
+                    $data['error'] = $this->l('Unable to connect to Emailchef. Please try again later.');
+                    $account = array('email' => '');
+                }
+            }
+        }
+
+        if ($is_enabled) {
+
+            $policy = isset($account['mode']) ? $account['mode'] : null;
 
             if ($policy !== 'premium') {
                 unset($policy_types['sopt']);
@@ -270,8 +396,9 @@ class Emailchef extends Module
             $data['policy_types'] = $policy_types;
             $data['list_id'] = $this->_getConf('list', null);
             $data['policy_type'] = $this->_getConf('policy_type', null);
-            $data['lists'] = $this->emailchef->get_lists();
-            $data['ajax_url'] = $this->_path . "ajax.php";
+            $lists = $this->emailchef->get_lists();
+            $data['lists'] = is_array($lists) ? $lists : array();
+            $data['ajax_url'] = $this->getAdminAjaxUrl();
             $filtered_lists = array_values(
                 array_filter($data['lists'], function ($_list) use ($data) {
                     return (int)$_list['id'] === (int)$data['list_id'];
@@ -280,6 +407,8 @@ class Emailchef extends Module
             $data['manualSync'] = $manual_sync;
             $data['list_name'] = count($filtered_lists) > 0 ? $filtered_lists[0]['name'] : '';
             $data['admin_logs_link'] = Context::getContext()->link->getAdminLink('AdminLogs');
+            $data['last_sync'] = $this->formatDate($this->_getConf('last_sync', ''));
+            $data = array_merge($data, $this->getAbandonedCartsSummary());
             $data['i18n'] = array(
                 'create_destination_list' => $this->l('Add a new destination list'),
                 'language_set' => $this->l('The language has been loaded. Do you want to refresh the page with the new language?'),
@@ -305,7 +434,10 @@ class Emailchef extends Module
                 'server_error_status_list_data' => $this->l('Internal server error. Please try again.'),
                 'success_status_list_data' => $this->l('Your list has been created. We’re now adding the custom fields.'),
                 'success_status_list_data_cf' => $this->l('Custom fields for this list have been successfully created.'),
-                'success_status_list_data_cf_change' => $this->l('Custom fields for this list have been successfully modified.')
+                'success_status_list_data_cf_change' => $this->l('Custom fields for this list have been successfully modified.'),
+                'sync_running' => $this->l('Synchronization in progress...'),
+                'sync_completed' => $this->l('Last synchronization'),
+                'sync_error' => $this->l('Synchronization failed')
             );
         }
 
@@ -317,29 +449,29 @@ class Emailchef extends Module
 
     }
 
-    private function sync_abandoned_cart()
+    private function sync_abandoned_cart($admin = false)
     {
 
         $output = "";
 
-        if ($this->emailchef()->isLogged()) {
+        if ($this->emailchef()->isLogged() && $this->_getConf("list")) {
 
             require_once(dirname(__FILE__) . "/lib/emailchef/class-emailchef-sync.php");
             $sync = new PS_Emailchef_Sync();
 
             $abandoned_carts = $sync->getAbandonedCarts();
 
-            if (count($abandoned_carts) > 0) {
+            if (is_array($abandoned_carts) && count($abandoned_carts) > 0) {
 
-                $emailchef_abandoned_url = $this->_path . "ajax.php";
-                $output .= <<<EOF
-				<script>
-				    var emailchef_abandoned_url = '$emailchef_abandoned_url';
-				</script>
-EOF;
-                $output .= '<script type="text/javascript" src="' . $this->_path . 'js/plugins/emailchef/jquery.emailchef.abandoned.js"></script>';
+                $emailchef_abandoned_url = $admin
+                    ? $this->getAdminAjaxUrl()
+                    : $this->context->link->getModuleLink($this->name, 'abandonedcart');
+
+                $output .= '<script type="text/javascript">var emailchef_abandoned_url = '
+                    . json_encode($emailchef_abandoned_url, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)
+                    . ';</script>';
+                $output .= '<script type="text/javascript" src="' . $this->_path . 'views/js/front/abandoned-cart.js?v=' . $this->version . '"></script>';
             }
-
 
         }
 
@@ -347,14 +479,66 @@ EOF;
 
     }
 
+    public function hookDisplayBackOfficeFooter()
+    {
+        return $this->safely(function ($module) {
+            return $module->renderAbandonedCartSync(true);
+        }, '');
+    }
+
+    public function hookDisplayFooter()
+    {
+        return $this->safely(function ($module) {
+            return $module->renderAbandonedCartSync(false);
+        }, '');
+    }
+
+    /**
+     * @internal used by hooks
+     */
+    public function renderAbandonedCartSync($admin)
+    {
+        return $this->sync_abandoned_cart($admin);
+    }
+
+    /**
+     * Legacy hook names (kept for shops not yet upgraded to 2.1.0)
+     */
     public function hookBackOfficeFooter()
     {
-        return $this->sync_abandoned_cart();
+        return $this->hookDisplayBackOfficeFooter();
     }
 
     public function hookFooter()
     {
-        return $this->sync_abandoned_cart();
+        return $this->hookDisplayFooter();
+    }
+
+    public function hookBackOfficeHeader($params)
+    {
+        return $this->hookDisplayBackOfficeHeader($params);
+    }
+
+    /**
+     * Run a callback and never let an exception reach PrestaShop: a failure in
+     * the Emailchef synchronization must not break registration or checkout.
+     *
+     * @param callable $callback receives the module instance
+     * @param mixed $default value returned on failure
+     *
+     * @return mixed
+     */
+    private function safely($callback, $default = null)
+    {
+        try {
+            return call_user_func($callback, $this);
+        } catch (\Exception $e) {
+            $this->log('Unexpected error: ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 3);
+        } catch (\Throwable $e) {
+            $this->log('Unexpected error: ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 3);
+        }
+
+        return $default;
     }
 
     /**
@@ -408,12 +592,22 @@ EOF;
         return $this->namespace . "_" . $setting;
     }
 
-    public function hookBackOfficeHeader($arr)
+    public function hookDisplayBackOfficeHeader($arr)
     {
         if (strtolower(Tools::getValue('controller')) == 'adminmodules' && Tools::getValue('configure') == "emailchef") {
             $this->context->controller->addCSS($this->_path . "views/css/emailchef.min.css");
             $this->context->controller->addJS($this->_path . "views/bundle/emailchef/emailchef.min.js");
         }
+    }
+
+    /**
+     * True when an Emailchef account is connected and a list is selected
+     *
+     * @return bool
+     */
+    private function isSyncConfigured()
+    {
+        return (int) $this->_getConf("list") > 0 && $this->emailchef()->isLogged();
     }
 
     /**
@@ -423,12 +617,16 @@ EOF;
      *
      * @return string email
      */
-    protected function getUserEmailByToken($token)
+    protected function getUserEmailByToken($token, $only_not_subscribed = true)
     {
+        if (!is_string($token) || !preg_match('/^[a-f0-9]{32}$/', $token)) {
+            return false;
+        }
+
         $sql = 'SELECT `email`
 				FROM `' . _DB_PREFIX_ . 'customer`
-				WHERE MD5(CONCAT( `email` , `date_add`, \'' . pSQL(Configuration::get('EC_SALT')) . '\')) = \'' . pSQL($token) . '\'
-				AND `newsletter` = 0';
+				WHERE MD5(CONCAT( `email` , `date_add`, \'' . pSQL(Configuration::get('EC_SALT')) . '\')) = \'' . pSQL($token) . '\''
+            . ($only_not_subscribed ? ' AND `newsletter` = 0' : '');
 
         return Db::getInstance()->getValue($sql);
     }
@@ -468,7 +666,8 @@ EOF;
 
         $deactivated = false;
 
-        if ($email = $this->getUserEmailByToken($token)) {
+        // The unsubscribe link must work whether or not the subscription was confirmed
+        if ($email = $this->getUserEmailByToken($token, false)) {
             $deactivated = $this->unregisterUser($email);
         }
 
@@ -495,7 +694,7 @@ EOF;
 
         $exec = Db::getInstance()->execute($sql);
 
-        if ($exec) {
+        if ($exec && $this->isSyncConfigured()) {
             $list_id = $this->_getConf("list");
 
             $customer_id = CustomerCore::customerExists(
@@ -526,8 +725,8 @@ EOF;
                 $this->log(
                     sprintf(
                         $this->l("Unsubscribe from customer %d list %d (Name: %s Surname: %s Email: %s)"),
-                        $list_id,
                         $customer_id,
+                        $list_id,
                         $customer->firstname,
                         $customer->lastname,
                         $email
@@ -537,8 +736,8 @@ EOF;
                 $this->log(
                     sprintf(
                         $this->l("Failed unsubscribe from customer %d list %d (Name: %s Surname: %s Email: %s)"),
-                        $list_id,
                         $customer_id,
+                        $list_id,
                         $customer->firstname,
                         $customer->lastname,
                         $email
@@ -569,7 +768,7 @@ EOF;
 
         $exec = Db::getInstance()->execute($sql);
 
-        if ($exec) {
+        if ($exec && $this->isSyncConfigured()) {
             $list_id = $this->_getConf("list");
 
             $customer_id = CustomerCore::customerExists(
@@ -599,9 +798,9 @@ EOF;
             if ($upsert) {
                 $this->log(
                     sprintf(
-                        $this->l("Double opt-in confirmation from customer %d list %d ((Name: %s Surname: %s Email: %s)"),
-                        $list_id,
+                        $this->l("Double opt-in confirmation from customer %d list %d (Name: %s Surname: %s Email: %s)"),
                         $customer_id,
+                        $list_id,
                         $customer->firstname,
                         $customer->lastname,
                         $email
@@ -611,8 +810,8 @@ EOF;
                 $this->log(
                     sprintf(
                         $this->l("Failed double opt-in confirmation from client %d list %d (Name: %s Surname: %s Email: %s)"),
-                        $list_id,
                         $customer_id,
+                        $list_id,
                         $customer->firstname,
                         $customer->lastname,
                         $email
@@ -677,11 +876,102 @@ EOF;
 
     }
 
+    /**
+     * @internal dispatches a hook to its private implementation
+     */
+    public function runHook($method, $params)
+    {
+        return $this->$method($params);
+    }
+
     public function hookActionCustomerAccountAdd($params)
+    {
+        $self = $this;
+
+        return $this->safely(function () use ($self, $params) {
+            return $self->runHook('doActionCustomerAccountAdd', $params);
+        });
+    }
+
+    public function hookActionObjectCustomerUpdateBefore($params)
+    {
+        $self = $this;
+
+        return $this->safely(function () use ($self, $params) {
+            return $self->runHook('doActionObjectCustomerUpdateBefore', $params);
+        });
+    }
+
+    public function hookActionObjectCustomerUpdateAfter($params)
+    {
+        $self = $this;
+
+        return $this->safely(function () use ($self, $params) {
+            return $self->runHook('doActionObjectCustomerUpdateAfter', $params);
+        });
+    }
+
+    public function hookActionObjectAddressAddAfter($params)
+    {
+        $self = $this;
+
+        return $this->safely(function () use ($self, $params) {
+            return $self->runHook('doActionObjectAddressAddAfter', $params);
+        });
+    }
+
+    public function hookActionObjectAddressUpdateAfter($params)
+    {
+        $self = $this;
+
+        return $this->safely(function () use ($self, $params) {
+            return $self->runHook('doActionObjectAddressUpdateAfter', $params);
+        });
+    }
+
+    public function hookActionObjectLanguageAddAfter($params)
+    {
+        $self = $this;
+
+        return $this->safely(function () use ($self, $params) {
+            return $self->runHook('doActionObjectLanguageAddAfter', $params);
+        });
+    }
+
+    public function hookActionObjectLanguageUpdateAfter($params)
+    {
+        $self = $this;
+
+        return $this->safely(function () use ($self, $params) {
+            return $self->runHook('doActionObjectLanguageUpdateAfter', $params);
+        });
+    }
+
+    public function hookActionObjectLanguageDeleteAfter($params)
+    {
+        $self = $this;
+
+        return $this->safely(function () use ($self, $params) {
+            return $self->runHook('doActionObjectLanguageDeleteAfter', $params);
+        });
+    }
+
+    public function hookActionOrderStatusPostUpdate($params)
+    {
+        $self = $this;
+
+        return $this->safely(function () use ($self, $params) {
+            return $self->runHook('doActionOrderStatusPostUpdate', $params);
+        });
+    }
+
+    private function doActionCustomerAccountAdd($params)
     {
         if ($this->emailchef()->isLogged()) {
 
-            $customer = $this->context->customer;
+            $customer = (isset($params['newCustomer']) && Validate::isLoadedObject($params['newCustomer']))
+                ? $params['newCustomer']
+                : $this->context->customer;
             $newsletter = 'no';
             $list_id = $this->_getConf("list");
 
@@ -713,8 +1003,8 @@ EOF;
                 $this->log(
                     sprintf(
                         $this->l("Added to customer %d list %d (Name: %s Surname: %s Email: %s Newsletter opt-in: %s)"),
-                        $list_id,
                         $customer->id,
+                        $list_id,
                         $customer->firstname,
                         $customer->lastname,
                         $customer->email,
@@ -725,11 +1015,10 @@ EOF;
                 $this->log(
                     sprintf(
                         $this->l("Failed to add to customer %d list %d (Name: %s Surname: %s Newsletter opt-in: %s)"),
-                        $list_id,
                         $customer->id,
+                        $list_id,
                         $customer->firstname,
                         $customer->lastname,
-                        $customer->email,
                         $newsletter
                     ),
                     3
@@ -739,7 +1028,7 @@ EOF;
         }
     }
 
-    public function HookActionObjectCustomerUpdateBefore($params)
+    private function doActionObjectCustomerUpdateBefore($params)
     {
         if ($this->emailchef()->isLogged()) {
 
@@ -754,32 +1043,32 @@ EOF;
         }
     }
 
-    public function HookActionObjectCustomerUpdateAfter($params)
+    private function doActionObjectCustomerUpdateAfter($params)
     {
         return $this->update_info_customer($params['object']);
     }
 
-    public function hookActionObjectAddressAddAfter($params)
+    private function doActionObjectAddressAddAfter($params)
     {
         return $this->update_customer($params['object']);
     }
 
-    public function hookActionObjectAddressUpdateAfter($params)
+    private function doActionObjectAddressUpdateAfter($params)
     {
         return $this->update_customer($params['object']);
     }
 
-    public function hookActionObjectLanguageAddAfter($params)
+    private function doActionObjectLanguageAddAfter($params)
     {
         $this->update_language_field($params['object'], "add");
     }
 
-    public function hookActionObjectLanguageUpdateAfter($params)
+    private function doActionObjectLanguageUpdateAfter($params)
     {
         $this->update_language_field($params['object'], "update");
     }
 
-    public function hookActionObjectLanguageDeleteAfter($params)
+    private function doActionObjectLanguageDeleteAfter($params)
     {
         $this->update_language_field($params['object'], "delete");
     }
@@ -889,8 +1178,8 @@ EOF;
                 $this->log(
                     sprintf(
                         $this->l("Updated customer %d data in list %d (Name: %s Surname: %s and other %d fields)"),
-                        $list_id,
                         $address->id_customer,
+                        $list_id,
                         $address->firstname,
                         $address->lastname,
                         intval(count($syncAddressData) - 2)
@@ -901,10 +1190,10 @@ EOF;
                     sprintf(
                         $this->l("Failed to insert updated customer %d data in list %d (Name: %s Surname: %s and other %d fields)"),
                         $address->id_customer,
+                        $list_id,
                         $address->firstname,
                         $address->lastname,
-                        intval(count($syncAddressData) - 2),
-                        $list_id
+                        intval(count($syncAddressData) - 2)
                     ),
                     3
                 );
@@ -955,8 +1244,8 @@ EOF;
                 $this->log(
                     sprintf(
                         $this->l("Updated customer %d data in list %d (Name: %s Surname: %s and other %d fields)"),
-                        $list_id,
                         $customer->id,
+                        $list_id,
                         $customer->firstname,
                         $customer->lastname,
                         intval(count($syncCustomerInfo) - 2)
@@ -967,10 +1256,10 @@ EOF;
                     sprintf(
                         $this->l("Failed to insert updated customer %d data in list %d (Name: %s Surname: %s and other %d fields)"),
                         $customer->id,
+                        $list_id,
                         $customer->firstname,
                         $customer->lastname,
-                        intval(count($syncCustomerInfo) - 2),
-                        $list_id
+                        intval(count($syncCustomerInfo) - 2)
                     ),
                     3
                 );
@@ -980,7 +1269,7 @@ EOF;
 
     }
 
-    public function hookActionOrderStatusPostUpdate($params)
+    private function doActionOrderStatusPostUpdate($params)
     {
         require_once(dirname(__FILE__) . "/lib/emailchef/class-emailchef-sync.php");
 
@@ -1010,8 +1299,8 @@ EOF;
                 $this->log(
                     sprintf(
                         $this->l("Updated customer %d data in list %d (Name: %s Surname: %s and other %d fields)"),
-                        $list_id,
                         $syncOrderData['customer_id'],
+                        $list_id,
                         $syncOrderData['first_name'],
                         $syncOrderData['last_name'],
                         intval(count($syncOrderData) - 2)
@@ -1021,8 +1310,8 @@ EOF;
                 $this->log(
                     sprintf(
                         $this->l("Failed to insert updated customer %d data in list %d (Name: %s Surname: %s and other %d fields) (Error: %s)"),
-                        $list_id,
                         $syncOrderData['customer_id'],
+                        $list_id,
                         $syncOrderData['first_name'],
                         $syncOrderData['last_name'],
                         intval(count($syncOrderData) - 2),

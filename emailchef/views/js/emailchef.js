@@ -197,12 +197,39 @@ var PS_Emailchef = (function () {
 
     }
 
+    function setSyncStatus(status, message, details) {
+        const statusBox = document.getElementById('ecps-sync-status');
+        if (!statusBox) return;
+
+        statusBox.dataset.status = status;
+
+        const messageEl = document.getElementById('ecps-sync-message');
+        if (messageEl && message !== undefined) {
+            messageEl.textContent = message;
+        }
+
+        const detailsEl = document.getElementById('ecps-sync-details');
+        if (detailsEl && details !== undefined) {
+            detailsEl.textContent = details;
+        }
+
+        const progress = document.getElementById('ecps-sync-progress');
+        if (progress) {
+            if (status === 'running') {
+                progress.removeAttribute('value');
+            } else {
+                progress.value = status === 'completed' ? 100 : 0;
+            }
+        }
+    }
+
     async function manualSync(suppressAlerts = false) {
 
         var syncButton = document.getElementById(prefixed_setting('sync_now'));
         if (!syncButton) return;
 
         syncButton.disabled = true;
+        setSyncStatus('running', i18n.sync_running, '');
 
         var ajax_data = {
             action: 'emailchefsync'
@@ -214,8 +241,13 @@ var PS_Emailchef = (function () {
 
         syncButton.disabled = false;
 
-        if (response.status === 'success' && !suppressAlerts) {
-            alert(response.msg);
+        if (response.status === 'success') {
+            setSyncStatus('completed', i18n.sync_completed, response.last_sync || '');
+        } else {
+            setSyncStatus('error', i18n.sync_error, response.msg || '');
+            if (!suppressAlerts && response.msg) {
+                alert(response.msg);
+            }
         }
     }
 

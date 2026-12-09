@@ -25,12 +25,6 @@
  * /
  */
 
-use \Httpful\Request as Request;
-use \Httpful\Http as Http;
-use \Httpful\Httpful as Httpful;
-use \Httpful\Mime as Mime;
-use \Httpful\Handlers\JsonHandler as JsonHandler;
-
 class PS_Emailchef_Api {
 
 	protected $api_url = "https://app.emailchef.com/api";
@@ -45,58 +39,72 @@ class PS_Emailchef_Api {
         $this->consumerSecret = $consumer_secret;
         $this->namespace = $namespace;
     }
+
+    /**
+     * Perform an HTTP request with cURL and return the raw response body
+     * (or a JSON encoded error structure).
+     *
+     * @param string $url
+     * @param string|null $payload JSON encoded body
+     * @param string $type HTTP method
+     * @param array $headers
+     *
+     * @return string
+     */
 	private function getRequest(
         $url,
         $payload,
         $type,
-        $headers = []
+        $headers = array()
     ) {
 
 		try {
 
-			Httpful::register(
-				Mime::JSON,
-				new JsonHandler(
-					array( 'decode_as_array' => true )
-				)
-			);
-
-            /**
-             * @var $response \Httpful\Response
-             */
-
-            if ($type == 'POST') {
-                $response = Request::post($url)
-                    ->strictSSL(1)
-                    ->body($payload, 'application/json')
-                    ->addHeaders($headers)
-                    ->send();
-            } elseif ($type == 'DELETE') {
-                $response = Request::init(Http::DELETE)
-                    ->strictSSL(1)
-                    ->uri($url)
-                    ->body($payload, 'application/json')
-                    ->addHeaders($headers)
-                    ->send();
-            } elseif ($type == 'PUT') {
-                $response = Request::put($url)
-                    ->strictSSL(1)
-                    ->body($payload, 'application/json')
-                    ->addHeaders($headers)
-                    ->send();
-            } else {
-                $response = Request::get($url)
-                    ->strictSSL(1)
-                    ->body($payload, 'application/json')
-                    ->addHeaders($headers)
-                    ->send();
+            if ( ! function_exists( 'curl_init' ) ) {
+                throw new \Exception( 'curl_not_available', 0 );
             }
 
-            if ($response->hasErrors()){
-                throw new \Exception(
-                    'request_error',
-                    $response->code
-                );
+            $type = strtoupper( $type );
+
+            $httpHeaders = array( 'Accept: application/json' );
+            foreach ( $headers as $name => $value ) {
+                $httpHeaders[] = $name . ': ' . $value;
+            }
+
+            $ch = curl_init();
+
+            curl_setopt( $ch, CURLOPT_URL, $url );
+            curl_setopt( $ch, CURLOPT_RETURNTRANSFER, true );
+            curl_setopt( $ch, CURLOPT_CUSTOMREQUEST, $type );
+            curl_setopt( $ch, CURLOPT_SSL_VERIFYPEER, true );
+            curl_setopt( $ch, CURLOPT_SSL_VERIFYHOST, 2 );
+            curl_setopt( $ch, CURLOPT_CONNECTTIMEOUT, 15 );
+            curl_setopt( $ch, CURLOPT_TIMEOUT, 300 );
+
+            // Same behaviour as the previous Httpful client: the JSON payload
+            // is sent as request body for every method (GET included).
+            if ( $payload !== null && $payload !== '' ) {
+                curl_setopt( $ch, CURLOPT_POSTFIELDS, $payload );
+                $httpHeaders[] = 'Content-Type: application/json';
+            }
+
+            curl_setopt( $ch, CURLOPT_HTTPHEADER, $httpHeaders );
+
+            $body  = curl_exec( $ch );
+            $errno = curl_errno( $ch );
+            $error = curl_error( $ch );
+            $code  = (int) curl_getinfo( $ch, CURLINFO_HTTP_CODE );
+
+            if ( PHP_VERSION_ID < 80000 ) {
+                curl_close( $ch );
+            }
+
+            if ( $body === false || $errno ) {
+                throw new \Exception( 'connection_error: ' . $error, 0 );
+            }
+
+            if ( $code >= 400 ) {
+                throw new \Exception( 'request_error', $code );
             }
 
 		} catch ( \Exception $e ) {
@@ -116,7 +124,7 @@ class PS_Emailchef_Api {
             return json_encode($response_data);
 		}
 
-		return $response;
+		return $body;
 	}
 
 	protected function call( $route, $payload = array(), $type = "POST", $encoded = false ) {
@@ -130,10 +138,8 @@ class PS_Emailchef_Api {
             !is_null($this->consumerKey) &&
             !is_null($this->consumerSecret)
         ) {
-            $headers = array(
-				'consumerKey' => $this->consumerKey,
-                'consumerSecret' => $this->consumerSecret
-			);
+            $headers['consumerKey'] = $this->consumerKey;
+            $headers['consumerSecret'] = $this->consumerSecret;
 		}
 
 		if ( $encoded ) {

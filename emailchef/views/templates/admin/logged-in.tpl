@@ -1,4 +1,7 @@
 <div class="ecps-main-container">
+    {if isset($error) && $error}
+        <div class="alert alert-danger ecps-error">{$error|escape:'html':'UTF-8'}</div>
+    {/if}
     <div class="ecps-main-account">
         <div class="ecps-forms-logo">
             <img src="{$module_dir}views/img/logo-compact.svg"
@@ -44,17 +47,68 @@
             </div>
         </div>
         <hr class="ecps-hr-separator">
-        <div>
+
+        <section class="ecps-card ecps-sync" aria-labelledby="ecps-sync-title">
+            <h3 id="ecps-sync-title">{l s='Customer synchronization' mod='emailchef'}</h3>
             <p>{l s='Prestashop users usually sync automatically with Emailchef. If an issue arises or you need an immediate update, use the button below for manual sync.' mod='emailchef'}</p>
-            <p class="ecps-text-center ecps-submit">
-                <button {if !$list_id}disabled{/if} type="button"  data-ajax-url="{$ajax_url}"
-                        id="ps_emailchef_sync_now"
-                        class="btn btn-default btn-sm"
-                        title="{if !$list_id}{l s='Please select a list and save settings first' mod='emailchef'}{/if}">
-                    {l s='Manual Sync Now' mod='emailchef'}
-                </button>
-            </p>
-        </div>
+            <button {if !$list_id}disabled{/if} type="button" data-ajax-url="{$ajax_url}"
+                    id="ps_emailchef_sync_now"
+                    class="btn btn-primary ecps-btn-block"
+                    title="{if !$list_id}{l s='Please select a list and save settings first' mod='emailchef'}{/if}">
+                {l s='Manual Sync Now' mod='emailchef'}
+            </button>
+            <div class="ecps-sync-status" id="ecps-sync-status"
+                 data-status="{if $last_sync}completed{else}idle{/if}" aria-live="polite">
+                <div class="ecps-status-heading">
+                    <span class="ecps-status-dot" aria-hidden="true"></span>
+                    <strong id="ecps-sync-message">
+                        {if $last_sync}
+                            {l s='Last synchronization' mod='emailchef'}
+                        {else}
+                            {l s='No manual synchronization yet' mod='emailchef'}
+                        {/if}
+                    </strong>
+                </div>
+                <progress id="ecps-sync-progress" max="100" value="{if $last_sync}100{else}0{/if}"
+                          aria-label="{l s='Synchronization progress' mod='emailchef'}"></progress>
+                <p id="ecps-sync-details">{if $last_sync}{$last_sync|escape:'html':'UTF-8'}{/if}</p>
+            </div>
+        </section>
+
+        <section class="ecps-card ecps-abcart" aria-labelledby="ecps-abcart-title">
+            <h3 id="ecps-abcart-title">{l s='Abandoned carts' mod='emailchef'}</h3>
+            <p>{l s='A cart is considered abandoned 24 hours after its creation if no order has been placed.' mod='emailchef'}</p>
+            <dl class="ecps-abcart-stats">
+                <div>
+                    <dt>{l s='Waiting' mod='emailchef'}</dt>
+                    <dd>{$abcart_pending|intval}</dd>
+                </div>
+                <div>
+                    <dt>{l s='Sent (7 days)' mod='emailchef'}</dt>
+                    <dd>{$abcart_synced|intval}</dd>
+                </div>
+            </dl>
+            {if $abcart_recent}
+                <h4 class="ecps-abcart-subtitle">{l s='Last sent' mod='emailchef'}</h4>
+                <ul class="ecps-abcart-list">
+                    {foreach from=$abcart_recent item=abcart}
+                        <li>
+                            <div class="ecps-abcart-customer">
+                                <strong class="truncate">{$abcart.firstname|escape:'html':'UTF-8'} {$abcart.lastname|escape:'html':'UTF-8'}</strong>
+                                <span class="truncate">{$abcart.email|escape:'html':'UTF-8'}</span>
+                            </div>
+                            <div class="ecps-abcart-meta">
+                                <span class="ecps-badge">{l s='Sent' mod='emailchef'}</span>
+                                <time datetime="{$abcart.date_synced|escape:'html':'UTF-8'}">{$abcart.date_synced_formatted|escape:'html':'UTF-8'}</time>
+                            </div>
+                        </li>
+                    {/foreach}
+                </ul>
+            {else}
+                <p class="ecps-abcart-empty">{l s='No abandoned cart has been sent to Emailchef yet.' mod='emailchef'}</p>
+            {/if}
+        </section>
+
         <hr class="ecps-hr-separator">
         <div>
             <p>
@@ -63,10 +117,10 @@
         </div>
     </div>
     <div class="ecps-main-forms">
-        <h2>{l s='Emailchef for PrestaShop settings' mod='emailchef'}</h2>
+        <h1 class="ecps-page-title">{l s='Emailchef for PrestaShop settings' mod='emailchef'}</h1>
         <p>{l s='Welcome to the Emailchef Integration section for PrestaShop. This module allows you to effortlessly synchronize your PrestaShop customers with your preferred Emailchef list, ensuring your email marketing efforts are always up-to-date and targeting the right audience.' mod='emailchef'}</p>
         <form method="post" action="">
-            <div class="panel" style="margin-top: 1.5rem">
+            <div class="panel ecps-card ecps-settings-card">
                 <header class="panel-heading">
                     {l s='Emailchef List Settings' mod='emailchef'}
                 </header>
@@ -237,7 +291,7 @@
                 </table>
             </div>
 
-            <div class="panel">
+            <div class="panel ecps-card ecps-settings-card">
                 <header class="panel-heading">
                     {l s='Emailchef Subscription Settings' mod='emailchef'}
                 </header>
@@ -253,9 +307,9 @@
                         <td class="forminp forminp-select">
                             <select name="policy_type" id="ps_emailchef_policy_type" style="max-width: 250px"
                                     aria-hidden="true">
-                                {foreach from=$policy_types key=value item=$policy}
-                                    <option value="{$policy}" {if $policy_type == $policy}selected{/if}>
-                                        {$policy}
+                                {foreach from=$policy_types key=policy_key item=policy_label}
+                                    <option value="{$policy_key|escape:'html':'UTF-8'}" {if $policy_type == $policy_key}selected{/if}>
+                                        {$policy_label|escape:'html':'UTF-8'}
                                     </option>
                                 {/foreach}
                             </select>
@@ -277,9 +331,12 @@
 </div>
 <script type="text/javascript">
     PS_Emailchef.settings({
-        'no_list_found': '{$i18n['no_list_found']}',
-        'create_list': '{$i18n['create_list']}',
-        'language_set': '{$i18n['language_set']}',
-        'are_you_sure_disconnect': '{$i18n['are_you_sure_disconnect']}'
-    }, {$manualSync});
+        'no_list_found': '{$i18n['no_list_found']|escape:'javascript':'UTF-8'}',
+        'create_list': '{$i18n['create_list']|escape:'javascript':'UTF-8'}',
+        'language_set': '{$i18n['language_set']|escape:'javascript':'UTF-8'}',
+        'are_you_sure_disconnect': '{$i18n['are_you_sure_disconnect']|escape:'javascript':'UTF-8'}',
+        'sync_running': '{$i18n['sync_running']|escape:'javascript':'UTF-8'}',
+        'sync_completed': '{$i18n['sync_completed']|escape:'javascript':'UTF-8'}',
+        'sync_error': '{$i18n['sync_error']|escape:'javascript':'UTF-8'}'
+    }, {if $manualSync}true{else}false{/if});
 </script>
