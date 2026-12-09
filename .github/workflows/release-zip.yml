@@ -1,0 +1,54 @@
+name: Release package
+
+# Builds the installable PrestaShop module (plugin-prestashop-emailchef.zip,
+# containing the emailchef/ folder) and attaches it to the GitHub release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to (re)build the package for"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      ASSET: plugin-prestashop-emailchef.zip
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check module version matches the tag
+        run: |
+          git rev-parse --verify --quiet "refs/tags/${TAG}" >/dev/null || { echo "::error::Tag ${TAG} not found"; exit 1; }
+          php_version=$(git show "${TAG}:emailchef/emailchef.php" | grep -oE "this->version\s*=\s*'[^']+'" | grep -oE "'[^']+'" | tr -d "'")
+          echo "emailchef.php version: ${php_version}"
+          if [ "${php_version}" != "${TAG}" ]; then
+            echo "::error::emailchef.php declares version ${php_version} but the release tag is ${TAG}"
+            exit 1
+          fi
+          if git cat-file -e "${TAG}:emailchef/config_it.xml" 2>/dev/null; then
+            xml_version=$(git show "${TAG}:emailchef/config_it.xml" | grep -oE '<version><!\[CDATA\[[^]]+' | sed 's/.*\[//')
+            echo "config_it.xml version: ${xml_version}"
+            if [ "${xml_version}" != "${TAG}" ]; then
+              echo "::error::config_it.xml declares version ${xml_version} but the release tag is ${TAG}"
+              exit 1
+            fi
+          fi
+
+      - name: Build package
+        run: |
+          git archive --format=zip --prefix=emailchef/ -o "${ASSET}" "${TAG}:emailchef"
+          unzip -Z1 "${ASSET}" | grep -qx 'emailchef/emailchef.php' || { echo "::error::emailchef/emailchef.php missing from package"; exit 1; }
+          echo "Files in package: $(unzip -Z1 "${ASSET}" | grep -vc '/$')"
+
+      - name: Attach package to the release
+        run: gh release upload "${TAG}" "${ASSET}" --clobber
